@@ -114,7 +114,7 @@ public class Graph {
             }
         }
 
-        // ✅ Сравниваем с inDegree, а не с graph
+        
         if (result.size() != inDegree.size()) {
             throw new IllegalStateException("Граф содержит цикл");
         }
@@ -137,7 +137,7 @@ public class Graph {
         Map<String, Map<String, Integer>> heap = new HashMap<>();
         heap.put(start, new HashMap<>(graph.getOrDefault(start, Map.of())));
 
-        while (visited.size() < graph.size()) {
+        while (visited.size() <= graph.size()) {
             String bestFrom = null;
             String bestTo = null;
             int bestWeight = Integer.MAX_VALUE;
@@ -183,8 +183,76 @@ public class Graph {
         return result;
     }
 
+    static Map<String, Map<String, Integer>> kruskal(Map<String, Map<String, Integer>> graph) {
+        // собрать все вершины
+        Set<String> allNodes = new HashSet<>();
+        for (var e : graph.entrySet()) {
+            allNodes.add(e.getKey());
+            allNodes.addAll(e.getValue().keySet());
+        }
+
+        record Edge(String from, String to, int w) {}
+        List<Edge> edges = new ArrayList<>();
+        for (var e : graph.entrySet()) {
+            String from = e.getKey();
+            for (var ed : e.getValue().entrySet()) {
+                String to = ed.getKey();
+                if (from.equals(to)) continue;                    // петли не нужны
+                if (from.compareTo(to) >= 0) continue;            // избегаем дублей from→to / to→from
+                edges.add(new Edge(from, to, ed.getValue()));
+            }
+        }
+
+        // отсортировать по весу
+        edges.sort(Comparator.comparingInt(Edge::w));
+
+        // DSU
+        Map<String, String> parent = new HashMap<>();
+        Map<String, Integer> rank = new HashMap<>();
+        for (String v : allNodes) { parent.put(v, v); rank.put(v, 0); }
+
+    
+        java.util.function.Function<String, String> find = v -> {
+            String root = v;
+            while (!parent.get(root).equals(root)) root = parent.get(root);
+            String cur = v;
+            while (!parent.get(cur).equals(root)) {
+                String next = parent.get(cur);
+                parent.put(cur, root);
+                cur = next;
+            }
+            return root;
+        };
+
+        // union by rank
+        java.util.function.BiFunction<String, String, Boolean> union = (a, b) -> {
+            String ra = find.apply(a), rb = find.apply(b);
+            if (ra.equals(rb)) return false;
+            int raRank = rank.get(ra), rbRank = rank.get(rb);
+            if (raRank < rbRank) { String t = ra; ra = rb; rb = t; }
+            parent.put(rb, ra);
+            if (raRank == rbRank) rank.put(ra, raRank + 1);
+            return true;
+        };
+        
+        Map<String, Map<String, Integer>> result = new HashMap<>();
+        int used = 0;
+        for (Edge e : edges) {
+            if (union.apply(e.from(), e.to())) {
+                result.computeIfAbsent(e.from(), k -> new HashMap<>()).put(e.to(), e.w());
+                if (++used == allNodes.size() - 1) break;
+            }
+        }
+
+        // проверка связности
+        if (used != allNodes.size() - 1)
+            throw new IllegalStateException("Граф несвязный — MST не существует");
+
+        return result;
+    }
+
     static void main() {
-        // Входные данные — ваш граф
+        
         Map<String, List<String>> graph = Map.of(
                 "A", List.of("B", "D", "E"),
                 "B", List.of("A", "C", "D", "E"),
@@ -240,5 +308,7 @@ public class Graph {
 
 
         tsg(graph1);
+
+        System.out.println(kruskal(graph3));
     }
 }

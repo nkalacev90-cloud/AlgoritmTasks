@@ -4,6 +4,12 @@ import java.util.*;
 
 public class Graph {
 
+    /** «Бесконечность» для расстояний — половина максимума long, чтобы не было переполнения при сложении. */
+    public static final long INF = Long.MAX_VALUE / 2;
+
+    /** Ребро взвешенного графа. */
+    private record Edge(String from, String to, int w) {}
+
     public static void bfs(Map<String, List<String>> graph, String start) {
         Set<String> visited = new HashSet<>();
         Queue queue = new Queue();
@@ -114,7 +120,6 @@ public class Graph {
             }
         }
 
-        
         if (result.size() != inDegree.size()) {
             throw new IllegalStateException("Граф содержит цикл");
         }
@@ -184,14 +189,14 @@ public class Graph {
     }
 
     static Map<String, Map<String, Integer>> kruskal(Map<String, Map<String, Integer>> graph) {
-        // собрать все вершины
+        // 1) собрать все вершины
         Set<String> allNodes = new HashSet<>();
         for (var e : graph.entrySet()) {
             allNodes.add(e.getKey());
             allNodes.addAll(e.getValue().keySet());
         }
 
-        record Edge(String from, String to, int w) {}
+        // 2) собрать рёбра (по одному на неориентированную пару)
         List<Edge> edges = new ArrayList<>();
         for (var e : graph.entrySet()) {
             String from = e.getKey();
@@ -203,18 +208,19 @@ public class Graph {
             }
         }
 
-        // отсортировать по весу
+        // 3) отсортировать по весу
         edges.sort(Comparator.comparingInt(Edge::w));
 
-        // DSU
+        // 4) DSU
         Map<String, String> parent = new HashMap<>();
         Map<String, Integer> rank = new HashMap<>();
         for (String v : allNodes) { parent.put(v, v); rank.put(v, 0); }
 
-    
+        // find с path compression
         java.util.function.Function<String, String> find = v -> {
             String root = v;
             while (!parent.get(root).equals(root)) root = parent.get(root);
+            // сжатие
             String cur = v;
             while (!parent.get(cur).equals(root)) {
                 String next = parent.get(cur);
@@ -234,7 +240,7 @@ public class Graph {
             if (raRank == rbRank) rank.put(ra, raRank + 1);
             return true;
         };
-        
+
         Map<String, Map<String, Integer>> result = new HashMap<>();
         int used = 0;
         for (Edge e : edges) {
@@ -244,15 +250,131 @@ public class Graph {
             }
         }
 
-        // проверка связности
+        // 6) проверка связности
         if (used != allNodes.size() - 1)
             throw new IllegalStateException("Граф несвязный — MST не существует");
 
         return result;
     }
 
+    public static Map<String, Long> bellmanFord(
+            Map<String, Map<String, Integer>> graph, String start) {
+
+        // 1. Собрать все вершины (включая те, что есть только как цели рёбер)
+        Set<String> vertices = new TreeSet<>();
+        vertices.addAll(graph.keySet());
+        for (Map<String, Integer> neighbors : graph.values()) {
+            vertices.addAll(neighbors.keySet());
+        }
+        if (!vertices.contains(start)) {
+            throw new IllegalArgumentException("Стартовая вершина отсутствует в графе: " + start);
+        }
+
+        // 2. Собрать все рёбра в список
+        List<Edge> edges = new ArrayList<>();
+        for (var e : graph.entrySet()) {
+            for (var ed : e.getValue().entrySet()) {
+                edges.add(new Edge(e.getKey(), ed.getKey(), ed.getValue()));
+            }
+        }
+
+        // 3. Инициализация расстояний
+        Map<String, Long> dist = new HashMap<>();
+        for (String v : vertices) dist.put(v, INF);
+        dist.put(start, 0L);
+
+        // 4. Основной цикл: |V| - 1 итераций
+        for (int i = 0; i < vertices.size() - 1; i++) {
+            boolean updated = false;
+            for (Edge e : edges) {
+                long du = dist.get(e.from());
+                if (du == INF) continue;
+                long nd = du + e.w();
+                if (nd < dist.get(e.to())) {
+                    dist.put(e.to(), nd);
+                    updated = true;
+                }
+            }
+            if (!updated) break; // ранний выход
+        }
+
+        // 5. Проверка на цикл отрицательного веса
+        for (Edge e : edges) {
+            long du = dist.get(e.from());
+            if (du != INF && du + e.w() < dist.get(e.to())) {
+                throw new IllegalStateException(
+                        "Граф содержит цикл отрицательного веса, достижимый из " + start);
+            }
+        }
+        return dist;
+    }
+    
+    public static Map<String, Map<String, Long>> floydWarshall(
+            Map<String, Map<String, Integer>> graph) {
+
+        // 1. Собрать все вершины (включая те, что встречаются только как цели)
+        Set<String> vertices = new TreeSet<>();
+        vertices.addAll(graph.keySet());
+        for (Map<String, Integer> neighbors : graph.values()) {
+            vertices.addAll(neighbors.keySet());
+        }
+
+        List<String> vList = new ArrayList<>(vertices);
+        int n = vList.size();
+        Map<String, Integer> index = new HashMap<>();
+        for (int i = 0; i < n; i++) index.put(vList.get(i), i);
+
+        // 2. Инициализация матрицы расстояний
+        long[][] dist = new long[n][n];
+        for (int i = 0; i < n; i++) {
+            Arrays.fill(dist[i], INF);
+            dist[i][i] = 0;                       // расстояние до себя = 0
+        }
+        for (var e : graph.entrySet()) {
+            int from = index.get(e.getKey());
+            for (var ed : e.getValue().entrySet()) {
+                int to = index.get(ed.getKey());
+                dist[from][to] = Math.min(dist[from][to], ed.getValue());
+            }
+        }
+
+        // 3. Основной тройной цикл
+        for (int k = 0; k < n; k++) {
+            for (int i = 0; i < n; i++) {
+                if (dist[i][k] == INF) continue;      // оптимизация: нет пути i→k
+                for (int j = 0; j < n; j++) {
+                    if (dist[k][j] == INF) continue;  // оптимизация: нет пути k→j
+                    long nd = dist[i][k] + dist[k][j];
+                    if (nd < dist[i][j]) {
+                        dist[i][j] = nd;
+                    }
+                }
+            }
+        }
+
+        // 4. Проверка на отрицательный цикл
+        for (int i = 0; i < n; i++) {
+            if (dist[i][i] < 0) {
+                throw new IllegalStateException(
+                        "Граф содержит цикл отрицательного веса (вершина "
+                                + vList.get(i) + ")");
+            }
+        }
+
+        // 5. Упаковка обратно в Map<String, Map<String, Long>>
+        Map<String, Map<String, Long>> result = new TreeMap<>();
+        for (int i = 0; i < n; i++) {
+            Map<String, Long> row = new TreeMap<>();
+            for (int j = 0; j < n; j++) {
+                row.put(vList.get(j), dist[i][j]);
+            }
+            result.put(vList.get(i), row);
+        }
+        return result;
+    }
+
     static void main() {
-        
+        // Входные данные — ваш граф
         Map<String, List<String>> graph = Map.of(
                 "A", List.of("B", "D", "E"),
                 "B", List.of("A", "C", "D", "E"),
@@ -310,5 +432,25 @@ public class Graph {
         tsg(graph1);
 
         System.out.println(kruskal(graph3));
+
+        Map<String, Map<String, Integer>> graph4 = Map.of(
+                "A", Map.of("B", 4, "C", 2),
+                "B", Map.of("C", 5, "D", 10),
+                "C", Map.of("E", 3),
+                "D", Map.of("F", 11),
+                "E", Map.of("D", -4)
+        );
+
+        System.out.println("Беллман-Форд от A:");
+        Map<String, Long> bf = bellmanFord(graph4, "A");
+        bf.forEach((v, d) -> System.out.println("  A -> " + v + " = "
+                + (d == INF ? "∞" : d)));
+
+        // ---- Флойд–Уоршелл ----
+        System.out.println("Флойд–Уоршелл (все пары):");
+        Map<String, Map<String, Long>> fw = floydWarshall(graph4);
+        fw.forEach((from, row) -> row.forEach((to, d) ->
+                System.out.printf("  %s -> %s = %s%n",
+                        from, to, d == INF ? "∞" : d)));
     }
 }
